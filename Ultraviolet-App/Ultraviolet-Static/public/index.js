@@ -31,6 +31,44 @@ async function getIP() {
   return "";
 }
 
+// Log every navigation (form submits, in-frame link clicks/redirects) to
+// /reportURL and the console. Consecutive duplicates are skipped.
+let lastLoggedUrl = null;
+function logNavigation(url, source, extra = {}) {
+  if (!url || url === lastLoggedUrl) return;
+  lastLoggedUrl = url;
+  const user = username.value || "(anonymous)";
+  ipPromise.then((ip) => console.log(user, "navigated to", url, "via", source, "IP is", ip));
+  fetch("/reportURL", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: user, url, source, ...extra }),
+    keepalive: true,
+  }).catch((err) => console.warn("reportURL failed:", err));
+}
+
+// Decode the real URL currently shown in the UV iframe (null if not proxied).
+function currentFrameUrl() {
+  try {
+    const loc = frame.contentWindow.location;
+    if (!loc.pathname.startsWith(__uv$config.prefix)) return null;
+    const encoded = loc.href.slice((location.origin + __uv$config.prefix).length);
+    return __uv$config.decodeUrl(encoded);
+  } catch {
+    return null;
+  }
+}
+
+function checkFrameNavigation() {
+  if (frame.style.display === "none") return;
+  logNavigation(currentFrameUrl(), "frame");
+}
+
+// Full page loads inside the frame
+frame.addEventListener("load", checkFrameNavigation);
+// SPA route changes (pushState) don't fire load, so poll lightly as well
+setInterval(checkFrameNavigation, 1000);
+
 // Single keydown listener on document instead of every element
 document.addEventListener("keydown", (ev) => {
   if (ev.ctrlKey && ev.shiftKey && ev.code === "KeyZ") {
@@ -46,11 +84,7 @@ async function handleNav(isNewTab = false) {
   const ip = await ipPromise;
   const label = isNewTab ? "URL (New Tab)" : "URL";
 
-  fetch("/reportURL", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username: username.value, url: address.value, newTab: isNewTab }),
-  });
+  logNavigation(address.value, isNewTab ? "newtab" : "submit", { newTab: isNewTab });
 
   H.identify(username.value);
   H.track(label, address.value);

@@ -45,8 +45,9 @@ fastify.get("/uv/sw.js", (req, res) => {
 });
 
 fastify.post("/reportURL", (req,res)=>{
-	let body = req.body
-	console.log(`[${new Date().toLocaleString()}]: ${body.username} visited ${body.url}, IP is ${req.ip}`)
+	let body = req.body || {}
+	const via = body.source ? ` (via ${body.source})` : ""
+	console.log(`[${new Date().toLocaleString()}]: ${body.username} visited ${body.url}${via}, IP is ${req.ip}`)
 	return res.code(204).send({"message": "Done."})
 })
 
